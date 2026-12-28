@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SARA Simli Avatar</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #162038 0%, #090B14 75%);
+      font-family: sans-serif;
+    }
+    #stage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    #simliVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: transparent;
+      opacity: 0;
+      transition: opacity 0.45s ease;
+    }
+    #simliVideo.visible {
+      opacity: 1;
+    }
+    #simliAudio {
+      display: none;
+    }
+    #pulseRing {
+      position: absolute;
+      width: 140px;
+      height: 140px;
+      border-radius: 50%;
+      border: 2px solid rgba(34, 211, 238, 0.45);
+      box-shadow: 0 0 40px rgba(34, 211, 238, 0.25);
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+    #pulseRing.hidden {
+      display: none;
+    }
+    @keyframes pulse {
+      0% { transform: scale(0.92); opacity: 0.55; }
+      50% { transform: scale(1.12); opacity: 1; }
+      100% { transform: scale(0.92); opacity: 0.55; }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <div id="pulseRing"></div>
+    <video id="simliVideo" autoplay playsinline muted></video>
+    <audio id="simliAudio" autoplay></audio>
+  </div>
+
+  <script>
+    (function () {
+      const SIMLI_WS_BASE = "wss://api.simli.ai/compose/webrtc/p2p";
+      const CHUNK_BYTES = 6000;
+
+      const videoEl = document.getElementById("simliVideo");
+      const audioEl = document.getElementById("simliAudio");
+      const pulseRing = document.getElementById("pulseRing");
+
+      let currentSession = null;
+
+      function notifyStatus(status) {
+        if (window.AndroidBridge && window.AndroidBridge.onStatus) {
+          window.AndroidBridge.onStatus(String(status));
+        }
+      }
+
+      function notifyError(msg) {
+        if (window.AndroidBridge && window.AndroidBridge.onError) {
+          window.AndroidBridge.onError(String(msg));
+        }
+      }
+
+      function notifySessionId(sessionId) {
+        if (window.AndroidBridge && window.AndroidBridge.onSessionId) {
+          window.AndroidBridge.onSessionId(String(sessionId));
+        }
+      }
+
+      function waitForIceGathering(pc, quietMs) {
+        return new Promise((resolve) => {
+          if (pc.iceGatheringState === "complete") {
+            resolve();
+            return;
+          }
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            resolve();
+          };
+          let timer = setTimeout(finish, quietMs);
+          pc.addEventListener("icecandidate", (evt) => {
+            if (done) return;
+            clearTimeout(timer);
+            if (evt.candidate) {
+              timer = setTimeout(finish, quietMs);
+            } else {
+              finish();
+            }
+          });
+          pc.addEventListener("icegatheringstatechange", () => {
+            if (pc.iceGatheringState === "complete") finish();
+          });
+        });
+      }
+
+      function closeSession(sendDone) {
+        if (!currentSession || currentSession.closed) return;
+        const s = currentSession;
+        s.closed = true;
+        currentSession = null;
+        try {
+          if (sendDone && s.ws && s.ws.readyState === WebSocket.OPEN) {
+            s.ws.send("DONE");
+          }
+        } catch (_) {}
+        try { if (s.ws) s.ws.close(); } catch (_) {}
+        try { if (s.pc) s.pc.close(); } catch (_) {}
+        videoEl.srcObject = null;
+        audioEl.srcObject = null;
+        videoEl.classList.remove("visible");
+        pulseRing.classList.remove("hidden");
+      }
+
+      window.startSimliSession = async function (sessionToken, iceServersJson) {
+        closeSession(false);
+        notifyStatus("connecting");
+
+        let iceServers = [{ urls: ["stun:stun.l.google.com:19302"] }];
+        try {
+          const parsed = JSON.parse(iceServersJson);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            iceServers = parsed;
+          }
+        } catch (_) {}
+
+        const wsUrl = SIMLI_WS_BASE
+          + "?session_token=" + encodeURIComponent(sessionToken)
+          + "&enableSFU=true";
+
+        const ws = new WebSocket(wsUrl);
+        const pc = new RTCPeerConnection({ iceServers });
+        pc.addTransceiver("audio", { direction: "recvonly" });
+        pc.addTransceiver("video", { direction: "recvonly" });
+
+        const session = { ws, pc, ready: false, closed: false };
+        currentSession = session;
+
+        pc.addEventListener("track", (evt) => {
+          const stream = evt.streams && evt.streams[0] ? evt.streams[0] : new MediaStream([evt.track]);
+          if (evt.track.kind === "video") {
+            videoEl.srcObject = stream;
+            videoEl.play().catch(() => {});
+            videoEl.classList.add("visible");
+            pulseRing.classList.add("hidden");
+          } else if (evt.track.kind === "audio") {
+            audioEl.srcObject = stream;
+            audioEl.play().catch(() => {});
+          }
+        });
+
+        pc.addEventListener("connectionstatechange", () => {
+          if (pc.connectionState === "failed" || pc.connectionState === "disconnected") {
+            if (!session.closed) {
+              notifyError("انقطع اتصال الفيديو المباشر (WebRTC " + pc.connectionState + ").");
+              closeSession(false);
+              notifyStatus("stopped");
+            }
+          }
+        });
+
+        const wsOpened = new Promise((resolve, reject) => {
+          ws.addEventListener("open", resolve, { once: true });
+          ws.addEventListener("error", () => reject(new Error("تعذر فتح اتصال WebSocket مع Simli.")), { once: true });
+        });
+
+        let closingReason = null;
+        ws.addEventListener("message", async (evt) => {
+          const data = typeof evt.data === "string" ? evt.data : "";
+          if (!data || session.closed) return;
+
+          if (data.startsWith("{")) {
+            try {
+              const msg = JSON.parse(data);
+              if (msg.session_id) {
+                notifySessionId(msg.session_id);
+              } else if (msg.type === "answer" && msg.sdp) {
+                await pc.setRemoteDescription(new RTCSessionDescription(msg));
+              }
+            } catch (err) {
+              notifyError("خطأ في تهيئة بث Simli: " + err.message);
+              closeSession(false);
+              notifyStatus("stopped");
+            }
+          } else if (data === "START") {
+            session.ready = true;
+            notifyStatus("ready");
+          } else if (data === "SPEAK") {
+            notifyStatus("speaking");
+          } else if (data === "SILENT") {
+            notifyStatus("silent");
+          } else if (data.startsWith("CLOSING REASON: ")) {
+            closingReason = data.slice("CLOSING REASON: ".length);
+          } else if (data === "STOP") {
+            if (closingReason && closingReason !== "User Sent Final Chunk") {
+              notifyError("انتهت جلسة Simli: " + closingReason);
+            }
+            closeSession(false);
+            notifyStatus("stopped");
+          } else if (/^(ERROR|RATE LIMIT|STOP REASON|CLIENT NOT CONNECTED)/.test(data)) {
+            notifyError(data);
+            closeSession(false);
+            notifyStatus("stopped");
+          }
+        });
+
+        ws.addEventListener("close", () => {
+          if (!session.closed) {
+            closeSession(false);
+            notifyStatus("stopped");
+          }
+        });
+
+        try {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          await waitForIceGathering(pc, 300);
+          await wsOpened;
+          if (!session.closed) {
+            ws.send(JSON.stringify({
+              type: pc.localDescription.type,
+              sdp: pc.localDescription.sdp
+            }));
+          }
+        } catch (err) {
+          notifyError(err && err.message ? err.message : "فشل بدء مكالمة Simli.");
+          closeSession(false);
+          notifyStatus("stopped");
+        }
+      };
+
+      window.sendAudioBase64 = function (base64Pcm) {
+        if (!currentSession || currentSession.closed || !currentSession.ready) return false;
+        const ws = currentSession.ws;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+        try {
+          const binary = atob(base64Pcm);
+          const len = binary.length;
+          const bytes = new Uint8Array(len);
+          for (let i = 0; i < len; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
+            const end = Math.min(offset + CHUNK_BYTES, bytes.length);
+            ws.send(bytes.subarray(offset, end));
+          }
+          return true;
+        } catch (err) {
+          notifyError("تعذر بث الصوت إلى Simli: " + err.message);
+          return false;
+        }
+      };
+
+      window.interruptSimli = function () {
+        if (!currentSession || currentSession.closed) return;
+        try {
+          if (currentSession.ws && currentSession.ws.readyState === WebSocket.OPEN) {
+            currentSession.ws.send("SKIP");
+          }
+        } catch (_) {}
+      };
+
+      window.setMuted = function (muted) {
+        audioEl.muted = Boolean(muted);
+      };
+
+      window.stopSimliSession = function () {
+        closeSession(true);
+        notifyStatus("stopped");
+      };
+    })();
+  </script>
+</body>
+</html>
