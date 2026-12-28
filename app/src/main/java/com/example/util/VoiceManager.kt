@@ -13,10 +13,17 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
 import com.example.data.model.SaraVoiceMode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 private const val TAG = "VoiceManager"
 
@@ -26,6 +33,8 @@ private const val TAG = "VoiceManager"
 class SaraTtsManager(private val context: Context) {
     private var tts: TextToSpeech? = null
     private var isInitialized = false
+    private var initDeferred = CompletableDeferred<Boolean>()
+    private val pendingSyntheses = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val _isSpeaking = MutableStateFlow(false)
@@ -49,12 +58,17 @@ class SaraTtsManager(private val context: Context) {
     }
 
     private fun initTts() {
+        if (initDeferred.isCompleted) {
+            initDeferred = CompletableDeferred()
+        }
         tts = TextToSpeech(context.applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 configureKuwaitiVoice()
                 isInitialized = true
+                initDeferred.complete(true)
             } else {
                 Log.w(TAG, "TextToSpeech initialization failed with status $status")
+                initDeferred.complete(false)
             }
         }
     }
@@ -111,6 +125,7 @@ class SaraTtsManager(private val context: Context) {
 
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
+                if (utteranceId != null && pendingSyntheses.containsKey(utteranceId)) return
                 mainHandler.post {
                     _isSpeaking.value = true
                     _currentUtteranceId.value = utteranceId
@@ -118,6 +133,13 @@ class SaraTtsManager(private val context: Context) {
             }
 
             override fun onDone(utteranceId: String?) {
+                if (utteranceId != null) {
+                    val synth = pendingSyntheses.remove(utteranceId)
+                    if (synth != null) {
+                        synth.complete(true)
+                        return
+                    }
+                }
                 mainHandler.post {
                     _isSpeaking.value = false
                     _currentUtteranceId.value = null
@@ -126,6 +148,13 @@ class SaraTtsManager(private val context: Context) {
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                if (utteranceId != null) {
+                    val synth = pendingSyntheses.remove(utteranceId)
+                    if (synth != null) {
+                        synth.complete(false)
+                        return
+                    }
+                }
                 mainHandler.post {
                     _isSpeaking.value = false
                     _currentUtteranceId.value = null
@@ -133,12 +162,64 @@ class SaraTtsManager(private val context: Context) {
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
+                if (utteranceId != null) {
+                    val synth = pendingSyntheses.remove(utteranceId)
+                    if (synth != null) {
+                        synth.complete(false)
+                        return
+                    }
+                }
                 mainHandler.post {
                     _isSpeaking.value = false
                     _currentUtteranceId.value = null
                 }
             }
         })
+    }
+
+    /**
+     * Synthesizes SARA's speech offline into raw PCM16 16kHz mono bytes for Simli video lip-sync.
+     */
+    suspend fun synthesizeToPcm16k(text: String): ByteArray? {
+        val cleanText = sanitizeTextForSpeech(text)
+        if (cleanText.isBlank()) return null
+
+        if (tts == null) {
+            initTts()
+        }
+        val ready = if (isInitialized) true else (withTimeoutOrNull(4_000L) { initDeferred.await() } == true)
+        val engine = tts
+        if (!ready || engine == null) return null
+
+        val utteranceId = "simli_synth_${UUID.randomUUID()}"
+        val deferred = CompletableDeferred<Boolean>()
+        pendingSyntheses[utteranceId] = deferred
+
+        val tempFile = File(context.cacheDir, "$utteranceId.wav")
+        return try {
+            val result = engine.synthesizeToFile(cleanText, Bundle(), tempFile, utteranceId)
+            if (result != TextToSpeech.SUCCESS) {
+                pendingSyntheses.remove(utteranceId)
+                return null
+            }
+
+            val completed = withTimeoutOrNull(20_000L) { deferred.await() } == true
+            if (!completed || !tempFile.exists() || tempFile.length() < 44L) {
+                return null
+            }
+
+            withContext(Dispatchers.IO) {
+                val wavBytes = tempFile.readBytes()
+                val pcm = WavToPcm16kConverter.convert(wavBytes)
+                pcm.takeIf { it.isNotEmpty() }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to synthesize speech to PCM16k", e)
+            null
+        } finally {
+            pendingSyntheses.remove(utteranceId)
+            runCatching { tempFile.delete() }
+        }
     }
 
     /**
@@ -153,6 +234,7 @@ class SaraTtsManager(private val context: Context) {
                 if (status == TextToSpeech.SUCCESS) {
                     configureKuwaitiVoice()
                     isInitialized = true
+                    initDeferred.complete(true)
                     tts?.speak(cleanText, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
                 }
             }
@@ -171,6 +253,8 @@ class SaraTtsManager(private val context: Context) {
 
     fun shutdown() {
         stop()
+        pendingSyntheses.values.forEach { it.complete(false) }
+        pendingSyntheses.clear()
         try {
             tts?.shutdown()
         } catch (_: Exception) {}

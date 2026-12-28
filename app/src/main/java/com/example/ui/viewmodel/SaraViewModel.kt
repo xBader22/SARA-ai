@@ -313,6 +313,73 @@ class SaraViewModel(
         }
     }
 
+    /**
+     * Handles a live voice/video call turn with SARA (Simli avatar call).
+     * Persists both the user's spoken prompt and SARA's response into local history,
+     * uses full memory/document context, and triggers automatic memory learning.
+     */
+    suspend fun generateCallReply(userSpokenText: String): Result<String> {
+        val cleanPrompt = userSpokenText.trim()
+        if (cleanPrompt.isBlank()) {
+            return Result.failure(IllegalArgumentException("النص فارغ"))
+        }
+
+        var convId = _currentConversationId.value
+        val isNewConversation = convId.isNullOrBlank()
+        if (convId.isNullOrBlank()) {
+            val titleSnippet = "مكالمة: ${cleanPrompt.take(24)}"
+            convId = repository.createConversation(titleSnippet).getOrNull()
+                ?: return Result.failure(IllegalStateException("تعذر إنشاء سجل للمكالمة"))
+            _currentConversationId.value = convId
+        }
+
+        val history = if (isNewConversation) emptyList() else messages.value
+        repository.addMessage(
+            conversationId = convId,
+            role = "user",
+            content = cleanPrompt,
+            attachmentType = "voice",
+            attachmentName = "مكالمة فيديو مع سارة"
+        )
+
+        val accumulated = StringBuilder()
+        return try {
+            val callPrompt = "هذه مكالمة صوتية ومرئية مباشرة معك الآن، فجاوبي بشكل طبيعي ومختصر ومناسب للكلام الصوتي (جملتين إلى 3 جمل بدون رموز ماركداون).\n\nالمستخدم يقول: $cleanPrompt"
+            aiService.streamResponse(
+                userPrompt = callPrompt,
+                conversationHistory = history,
+                memories = memories.value,
+                documents = documents.value,
+                preferredDialect = _userProfile.value.preferredDialect,
+                voiceMode = _voiceMode.value,
+                referenceDocument = _selectedReferenceDocument.value,
+                imageBitmap = null
+            ).collect { chunk ->
+                accumulated.append(chunk)
+            }
+
+            val reply = accumulated.toString().trim()
+            if (reply.isNotBlank()) {
+                repository.addMessage(
+                    conversationId = convId,
+                    role = "model",
+                    content = reply
+                )
+                if (_memoryPrivacyEnabled.value) {
+                    checkAndLearnAutomatically(cleanPrompt, reply)
+                }
+                Result.success(reply)
+            } else {
+                Result.failure(IllegalStateException("لم يصل رد من سارة، حاول مرة ثانية."))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Live call AI generation failed", e)
+            Result.failure(e)
+        }
+    }
+
     private fun checkAndLearnAutomatically(userPrompt: String, aiResponse: String) {
         viewModelScope.launch {
             try {

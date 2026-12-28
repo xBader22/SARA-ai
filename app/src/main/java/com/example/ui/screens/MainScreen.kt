@@ -52,6 +52,7 @@ fun MainScreen(
     viewModel: SaraViewModel
 ) {
     var selectedTab by remember { mutableStateOf(NavTab.CHAT) }
+    var isInVideoCall by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val infoMessage by viewModel.infoMessage.collectAsState()
 
@@ -63,11 +64,19 @@ fun MainScreen(
     }
 
     // Back handling: if on sub-tab, pressing back returns to CHAT tab
-    BackHandler(enabled = selectedTab != NavTab.CHAT) {
+    BackHandler(enabled = !isInVideoCall && selectedTab != NavTab.CHAT) {
         selectedTab = NavTab.CHAT
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        if (isInVideoCall) {
+            SimliCallScreen(
+                viewModel = viewModel,
+                onCloseCall = { isInVideoCall = false }
+            )
+            return@CompositionLocalProvider
+        }
+
         Scaffold(
             containerColor = SaraDeepObsidian,
             contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
@@ -113,7 +122,10 @@ fun MainScreen(
                     .padding(innerPadding)
             ) {
                 when (selectedTab) {
-                    NavTab.CHAT -> ChatScreen(viewModel = viewModel)
+                    NavTab.CHAT -> ChatScreen(
+                        viewModel = viewModel,
+                        onStartVideoCall = { isInVideoCall = true }
+                    )
                     NavTab.MEMORY -> MemoryScreen(viewModel = viewModel)
                     NavTab.KNOWLEDGE -> KnowledgeScreen(
                         viewModel = viewModel,
@@ -122,7 +134,10 @@ fun MainScreen(
                             selectedTab = NavTab.CHAT
                         }
                     )
-                    NavTab.PROFILE -> ProfileScreen(viewModel = viewModel)
+                    NavTab.PROFILE -> ProfileScreen(
+                        viewModel = viewModel,
+                        onStartVideoCall = { isInVideoCall = true }
+                    )
                 }
             }
         }

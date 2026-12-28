@@ -69,6 +69,7 @@ import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -146,7 +147,8 @@ import java.io.InputStreamReader
 
 @Composable
 fun ChatScreen(
-    viewModel: SaraViewModel
+    viewModel: SaraViewModel,
+    onStartVideoCall: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val conversations by viewModel.conversations.collectAsState()
@@ -350,6 +352,11 @@ fun ChatScreen(
                     onToggleMenu = { showConversationsMenu = !showConversationsMenu },
                     onOpenSettingsDrawer = {
                         coroutineScope.launch { drawerState.open() }
+                    },
+                    onStartVideoCall = {
+                        ttsManager.stop()
+                        sttManager.cancelListening()
+                        onStartVideoCall()
                     },
                     onShowWelcome = { showWelcomeGreeting = true },
                     onToggleAutoSpeak = {
@@ -634,6 +641,7 @@ private fun TopChatBar(
     onOpenDocumentSheet: () -> Unit,
     onToggleMenu: () -> Unit,
     onOpenSettingsDrawer: () -> Unit,
+    onStartVideoCall: () -> Unit,
     onShowWelcome: () -> Unit,
     onToggleAutoSpeak: () -> Unit,
     onStopSpeaking: () -> Unit,
@@ -694,7 +702,23 @@ private fun TopChatBar(
                 )
             }
 
-            // Settings Drawer Button (Voice Modes & Firestore Memory Privacy)
+            // Live Simli Video Call Button
+            IconButton(
+                onClick = onStartVideoCall,
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(KuwaitEmerald.copy(alpha = 0.16f))
+                    .testTag("start_simli_call_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.VideoCall,
+                    contentDescription = "مكالمة فيديو مباشرة مع سارة (Simli)",
+                    tint = KuwaitEmerald
+                )
+            }
+
+            // Settings Drawer Button (Voice Modes & Local Memory Privacy)
             IconButton(
                 onClick = onOpenSettingsDrawer,
                 modifier = Modifier

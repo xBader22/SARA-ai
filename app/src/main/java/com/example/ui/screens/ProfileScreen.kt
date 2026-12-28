@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VideoCall
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -42,6 +43,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.example.data.model.SaraVoiceMode
+import com.example.data.simli.SimliConfigStore
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,8 +74,11 @@ import com.example.ui.viewmodel.SaraViewModel
 
 @Composable
 fun ProfileScreen(
-    viewModel: SaraViewModel
+    viewModel: SaraViewModel,
+    onStartVideoCall: () -> Unit = {}
 ) {
+    val context = LocalContext.current
+    val simliSettings = remember(context) { SimliConfigStore(context).load() }
 
     val userProfile by viewModel.userProfile.collectAsState()
     val conversations by viewModel.conversations.collectAsState()
@@ -157,9 +162,73 @@ fun ProfileScreen(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = userProfile.email ?: "حساب Google متصل",
+                        text = userProfile.email ?: "وضع الاستخدام المحلي (بدون تسجيل دخول)",
                         style = MaterialTheme.typography.bodySmall,
                         color = TextGray
+                    )
+                }
+            }
+
+            // Simli Live Video Call Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SaraSurfaceDark)
+                    .border(1.dp, KuwaitEmerald.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.VideoCall,
+                            contentDescription = null,
+                            tint = KuwaitEmerald,
+                            modifier = Modifier.size(24.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "مكالمة سارة المباشرة (Simli)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = TextWhite
+                        )
+                    }
+                    Text(
+                        text = if (simliSettings.isReadyForCurrentMode) "جاهز ✓" else "يحتاج إعداد",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (simliSettings.isReadyForCurrentMode) KuwaitEmerald else KuwaitGold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "اتصل وتحدث مع شخصية سارة مباشرة بالصوت والفيديو عبر Simli API (يُحفظ المفتاح على جهازك فقط).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextGray
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = onStartVideoCall,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = KuwaitEmerald,
+                        contentColor = SaraDeepObsidian
+                    )
+                ) {
+                    Icon(Icons.Default.VideoCall, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (simliSettings.isReadyForCurrentMode) "بدء مكالمة فيديو مع سارة" else "إعداد Simli API وبدء المكالمة",
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
