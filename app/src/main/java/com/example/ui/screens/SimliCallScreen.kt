@@ -137,9 +137,9 @@ fun SimliCallScreen(
         ttsManager.setVoiceMode(voiceMode)
     }
 
-    var settings by remember { mutableStateOf(configStore.load()) }
+    var simliSettings by remember { mutableStateOf(configStore.load()) }
     var phase by remember {
-        mutableStateOf(if (settings.isReadyForCurrentMode) CallPhase.CONNECTING else CallPhase.SETUP)
+        mutableStateOf(if (simliSettings.isReadyForCurrentMode) CallPhase.CONNECTING else CallPhase.SETUP)
     }
     var callStatusLabel by remember { mutableStateOf("جاري الاتصال بشخصية سارة...") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -239,7 +239,7 @@ fun SimliCallScreen(
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted && phase == CallPhase.CONNECTED && settings.mode == SimliCallMode.COMPOSE) {
+        if (granted && phase == CallPhase.CONNECTED && simliSettings.mode == SimliCallMode.COMPOSE) {
             sttManager.startListening { spoken -> handleUserTurn(spoken) }
         } else if (!granted) {
             errorMessage = "يرجى السماح بإذن الميكروفون للتحدث مع سارة في المكالمة."
@@ -279,7 +279,7 @@ fun SimliCallScreen(
     }
 
     // Start Simli session whenever entering CONNECTING phase
-    LaunchedEffect(phase, settings) {
+    LaunchedEffect(phase, simliSettings) {
         if (phase != CallPhase.CONNECTING) return@LaunchedEffect
         errorMessage = null
         isAvatarReady = false
@@ -290,11 +290,11 @@ fun SimliCallScreen(
         autoRoomUrl = null
         callStatusLabel = "جاري إنشاء جلسة Simli..."
 
-        when (settings.mode) {
+        when (simliSettings.mode) {
             SimliCallMode.COMPOSE -> {
                 val res = apiClient.createComposeSession(
-                    apiKey = settings.apiKey,
-                    faceId = settings.faceId
+                    apiKey = simliSettings.apiKey,
+                    faceId = simliSettings.faceId
                 )
                 res.onSuccess { session ->
                     composeSession = session
@@ -306,8 +306,8 @@ fun SimliCallScreen(
             }
             SimliCallMode.AUTO_AGENT -> {
                 val res = apiClient.createAutoAgentSession(
-                    apiKey = settings.apiKey,
-                    agentId = settings.agentId
+                    apiKey = simliSettings.apiKey,
+                    agentId = simliSettings.agentId
                 )
                 res.onSuccess { session ->
                     autoRoomUrl = session.roomUrl
@@ -335,14 +335,14 @@ fun SimliCallScreen(
 
     // Warm Kuwaiti greeting as soon as avatar stream becomes ready
     LaunchedEffect(isAvatarReady) {
-        if (isAvatarReady && !hasGreeted && settings.mode == SimliCallMode.COMPOSE) {
+        if (isAvatarReady && !hasGreeted && simliSettings.mode == SimliCallMode.COMPOSE) {
             hasGreeted = true
             val greeting = "يا هلا ومسهلا! أنا سارة معاك على الخط، آمرني شلون أقدر أساعدك اليوم؟"
             lastSaraCaption = greeting
             val pcm = withContext(Dispatchers.IO) { ttsManager.synthesizeToPcm16k(greeting) }
             if (pcm != null) {
                 sendPcmToSimli(pcm)
-            } else if (settings.handsFreeAutoListen) {
+            } else if (simliSettings.handsFreeAutoListen) {
                 startVoiceTurn()
             }
         }
@@ -355,11 +355,11 @@ fun SimliCallScreen(
     ) {
         if (phase == CallPhase.SETUP) {
             SimliSetupView(
-                initialSettings = settings,
+                initialSettings = simliSettings,
                 errorMessage = errorMessage,
                 onSaveAndStart = { updated ->
                     configStore.save(updated)
-                    settings = updated
+                    simliSettings = updated
                     errorMessage = null
                     phase = CallPhase.CONNECTING
                 },
@@ -420,7 +420,7 @@ fun SimliCallScreen(
                                                 val wasSpeaking = isAvatarSpeaking
                                                 isAvatarSpeaking = false
                                                 callStatusLabel = "متصلة مع سارة"
-                                                if (wasSpeaking && settings.handsFreeAutoListen && !isThinking && settings.mode == SimliCallMode.COMPOSE) {
+                                                if (wasSpeaking && simliSettings.handsFreeAutoListen && !isThinking && simliSettings.mode == SimliCallMode.COMPOSE) {
                                                     scope.launch {
                                                         delay(450L)
                                                         if (!isAvatarSpeaking && !isThinking && phase == CallPhase.CONNECTED) {
@@ -455,14 +455,14 @@ fun SimliCallScreen(
 
                         webViewRef = this
 
-                        if (settings.mode == SimliCallMode.COMPOSE) {
+                        if (simliSettings.mode == SimliCallMode.COMPOSE) {
                             val html = ctx.assets.open("simli_call.html").bufferedReader().use { it.readText() }
                             loadDataWithBaseURL("https://sara.local/", html, "text/html", "UTF-8", null)
                         }
                     }
                 },
                 update = { wv ->
-                    if (settings.mode == SimliCallMode.AUTO_AGENT) {
+                    if (simliSettings.mode == SimliCallMode.AUTO_AGENT) {
                         val url = autoRoomUrl
                         if (!url.isNullOrBlank() && wv.url != url) {
                             wv.loadUrl(url)
@@ -615,7 +615,7 @@ fun SimliCallScreen(
                 }
 
                 // Live captions in Compose mode
-                if (settings.mode == SimliCallMode.COMPOSE) {
+                if (simliSettings.mode == SimliCallMode.COMPOSE) {
                     val listeningPartial = (sttState as? SpeechRecognitionState.Listening)?.partialText.orEmpty()
                     val sttErr = (sttState as? SpeechRecognitionState.Error)?.message
 
@@ -704,7 +704,7 @@ fun SimliCallScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (settings.mode == SimliCallMode.COMPOSE) {
+                    if (simliSettings.mode == SimliCallMode.COMPOSE) {
                         // Mute avatar audio
                         IconButton(
                             onClick = {
@@ -727,20 +727,20 @@ fun SimliCallScreen(
                         // Hands-free auto-listen toggle
                         IconButton(
                             onClick = {
-                                val updated = settings.copy(handsFreeAutoListen = !settings.handsFreeAutoListen)
-                                settings = updated
+                                val updated = simliSettings.copy(handsFreeAutoListen = !simliSettings.handsFreeAutoListen)
+                                simliSettings = updated
                                 configStore.save(updated)
                             },
                             modifier = Modifier
                                 .size(50.dp)
                                 .clip(CircleShape)
-                                .background(if (settings.handsFreeAutoListen) KuwaitEmerald.copy(alpha = 0.2f) else SaraSurfaceElevated)
-                                .border(1.dp, if (settings.handsFreeAutoListen) KuwaitEmerald else SaraBorderDark, CircleShape)
+                                .background(if (simliSettings.handsFreeAutoListen) KuwaitEmerald.copy(alpha = 0.2f) else SaraSurfaceElevated)
+                                .border(1.dp, if (simliSettings.handsFreeAutoListen) KuwaitEmerald else SaraBorderDark, CircleShape)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Hearing,
                                 contentDescription = "استماع تلقائي مستمر",
-                                tint = if (settings.handsFreeAutoListen) KuwaitEmerald else TextMuted
+                                tint = if (simliSettings.handsFreeAutoListen) KuwaitEmerald else TextMuted
                             )
                         }
 
