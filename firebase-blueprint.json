@@ -1,0 +1,208 @@
+{
+  "entities": {
+    "userProfile": {
+      "title": "UserProfile",
+      "description": "User profile and AI preference settings",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User's preferred name"
+        },
+        "email": {
+          "type": "string",
+          "description": "User's email"
+        },
+        "preferredDialect": {
+          "type": "string",
+          "enum": ["kuwaiti", "modern_standard"],
+          "description": "Preferred Arabic dialect mode"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update"
+        }
+      },
+      "required": ["userId", "displayName", "createdAt"]
+    },
+    "conversation": {
+      "title": "Conversation",
+      "description": "Chat conversation thread with SARA AI",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user ID"
+        },
+        "title": {
+          "type": "string",
+          "description": "Title or topic of the conversation"
+        },
+        "lastMessage": {
+          "type": "string",
+          "description": "Snippet of the most recent message"
+        },
+        "messageCount": {
+          "type": "integer",
+          "description": "Number of messages in the conversation"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last activity timestamp"
+        }
+      },
+      "required": ["userId", "title", "createdAt"]
+    },
+    "message": {
+      "title": "Message",
+      "description": "Individual message within a conversation",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user ID"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "model"],
+          "description": "Sender role"
+        },
+        "content": {
+          "type": "string",
+          "description": "Text body of the message"
+        },
+        "attachmentType": {
+          "type": "string",
+          "enum": ["none", "image", "document"],
+          "description": "Type of attached media if any"
+        },
+        "attachmentName": {
+          "type": "string",
+          "description": "Optional name of attachment"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Message timestamp"
+        }
+      },
+      "required": ["userId", "role", "content", "createdAt"]
+    },
+    "memory": {
+      "title": "Memory",
+      "description": "Personal fact or learned preference retained by SARA AI",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user ID"
+        },
+        "title": {
+          "type": "string",
+          "description": "Short memory title or keyword"
+        },
+        "content": {
+          "type": "string",
+          "description": "Detail of learned fact, preference, or habit"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["personal", "work", "preference", "general"],
+          "description": "Category of the memory"
+        },
+        "importance": {
+          "type": "integer",
+          "description": "Priority score from 1 to 5"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When memory was recorded"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When memory was last refreshed"
+        }
+      },
+      "required": ["userId", "title", "content", "createdAt"]
+    },
+    "learnedDocument": {
+      "title": "LearnedDocument",
+      "description": "Document or image uploaded to teach SARA AI specialized knowledge",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner user ID"
+        },
+        "title": {
+          "type": "string",
+          "description": "Document title or file name"
+        },
+        "summary": {
+          "type": "string",
+          "description": "AI-generated summary of key insights"
+        },
+        "extractedContent": {
+          "type": "string",
+          "description": "Extracted key notes and knowledge points"
+        },
+        "fileType": {
+          "type": "string",
+          "enum": ["pdf", "text", "image", "note"],
+          "description": "Type of document processed"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Upload timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update timestamp"
+        }
+      },
+      "required": ["userId", "title", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "userProfile",
+      "description": "User profile with display name and AI preferences"
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": "conversation",
+      "description": "Conversations list for user"
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": "message",
+      "description": "Messages inside a conversation"
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": "memory",
+      "description": "Persistent memory items learned by SARA AI"
+    },
+    "/users/{userId}/documents/{documentId}": {
+      "schema": "learnedDocument",
+      "description": "Knowledge documents and images taught to SARA AI"
+    }
+  }
+}

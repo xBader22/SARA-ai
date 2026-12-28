@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "284760952510",
+    "project_id": "sara-ai-513013",
+    "storage_bucket": "sara-ai-513013.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:284760952510:android:2dbc2b600d502c9e5298ef",
+        "android_client_info": {
+          "package_name": "com.aistudio.saraai.kbzqux"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "284760952510-e9m79c6jh0aqnv90omcvecve3i68k6c9.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.saraai.kbzqux",
+            "certificate_hash": "bc41f2778969cb1792859b9f5ee9564df2ac030f"
+          }
+        },
+        {
+          "client_id": "284760952510-ctu85nfnhaeavm72s92uogdkfvgn949k.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB9hgNEj54f6xAgfSZi1fxWjgNhJdyMUQk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "284760952510-ctu85nfnhaeavm72s92uogdkfvgn949k.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
